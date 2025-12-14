@@ -11,6 +11,13 @@ import time
 from typing import Optional, Union, Literal, Callable
 from pathlib import Path
 
+# .env 파일 로드
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass  # dotenv 없으면 환경변수만 사용
+
 # Google Translate (무료, 비공식)
 try:
     from googletrans import Translator as GoogleTranslator
@@ -24,6 +31,19 @@ try:
     OPENAI_AVAILABLE = True
 except ImportError:
     OPENAI_AVAILABLE = False
+
+
+def _get_api_key(provider: str, api_key: Optional[str] = None) -> Optional[str]:
+    """
+    API Key를 가져옵니다. 우선순위: 직접 전달 > 환경변수
+    """
+    if api_key:
+        return api_key
+    
+    if provider == "openai":
+        return os.getenv("OPENAI_API_KEY")
+    
+    return None
 
 
 class TranslatorError(Exception):
@@ -50,7 +70,8 @@ class Translator:
         custom_translator: Optional[Callable[[str, str], str]] = None
     ):
         self.provider = provider
-        self.api_key = api_key
+        # API Key: 직접 전달 > 환경변수
+        self.api_key = _get_api_key(provider, api_key)
         self.model = model
         self.custom_translator = custom_translator
         
@@ -61,8 +82,8 @@ class Translator:
         if provider == "openai":
             if not OPENAI_AVAILABLE:
                 raise TranslatorError("openai 패키지가 설치되어 있지 않습니다. pip install openai")
-            if not api_key:
-                raise TranslatorError("OpenAI 사용 시 api_key가 필요합니다.")
+            if not self.api_key:
+                raise TranslatorError("OpenAI 사용 시 api_key가 필요합니다. .env 파일에 OPENAI_API_KEY를 설정하세요.")
             openai.api_key = api_key
         
         if provider == "custom" and not custom_translator:
@@ -141,9 +162,30 @@ class Translator:
                 "de": "독일어",
             }
             target_name = lang_names.get(target_lang, target_lang)
-            system_prompt = f"""당신은 전문 번역가입니다. 다음 텍스트를 {target_name}로 자연스럽게 번역하세요.
-기술 용어는 적절히 번역하되, 코드나 명령어는 그대로 유지하세요.
-Markdown 형식은 그대로 유지하세요."""
+            system_prompt = f"""당신은 전문 기술 문서 번역가입니다. 다음 웹 페이지 콘텐츠를 {target_name}로 번역하세요.
+
+## 번역 규칙:
+1. 기술 용어는 적절히 번역하되, 코드/명령어/함수명/변수명은 그대로 유지하세요.
+2. Markdown 형식(#, *, -, ```, 등)은 그대로 유지하세요.
+3. URL 링크는 그대로 유지하세요.
+
+## 제거해야 할 불필요한 요소 (출력에서 완전히 제외):
+- 네비게이션 메뉴 (사이드바, 상단 메뉴, 목차 링크 목록)
+- 푸터 (소셜 링크, 저작권, 회사 정보, Resources, Company 등)
+- UI 버튼 텍스트 ("Copy", "Copy page", "pip", "uv" 탭 버튼 등)
+- 피드백 요소 ("Was this page helpful?", "YesNo", "예아니요")
+- 빈 섹션 헤더 ("## ​", "##" 만 있는 줄)
+- 페이지 편집 링크 ("Edit the source", "Edit on GitHub")
+- 다음/이전 페이지 링크 ("Next", "Previous")
+- 언어 선택 (English, 日本語, 한국어 등 언어 목록)
+- 단축키 표시 (⌘I, Ctrl+C 등)
+- 이미지 링크가 깨진 마크다운
+- "Powered by" 문구
+
+## 출력 형식:
+- 본문 콘텐츠만 깔끔하게 번역하여 출력하세요.
+- 제목(#)으로 시작하세요.
+- 불필요한 빈 줄은 최소화하세요."""
         
         for attempt in range(retries + 1):
             try:
