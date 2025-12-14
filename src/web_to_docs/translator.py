@@ -22,8 +22,10 @@ except ImportError:
 try:
     from googletrans import Translator as GoogleTranslator
     GOOGLETRANS_AVAILABLE = True
-except ImportError:
+except (ImportError, AttributeError):
+    # AttributeError: httpcore 버전 호환성 문제
     GOOGLETRANS_AVAILABLE = False
+    GoogleTranslator = None
 
 # OpenAI (유료)
 try:
